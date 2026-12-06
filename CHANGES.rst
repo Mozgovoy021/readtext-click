@@ -1,5 +1,15 @@
 .. currentmodule:: click
 
+Version 7.2
+-----------
+
+Unreleased
+
+-   ``click.Path(path_type=pathlib.Path)`` returns the value as a
+    ``pathlib.Path`` object. Without ``path_type`` the value is still a
+    string. :issue:`405`
+
+
 Version 7.1.2
 -------------
 

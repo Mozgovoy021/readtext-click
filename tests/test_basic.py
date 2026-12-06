@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 import os
+import sys
 import uuid
+
+import pytest
 
 import click
 
@@ -558,3 +561,89 @@ def test_hidden_group(runner):
     assert result.exit_code == 0
     assert "subgroup" not in result.output
     assert "nope" not in result.output
+
+
+@pytest.mark.skipif(sys.version_info < (3,), reason="pathlib is Python 3 only")
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"exists": True},
+        {"exists": True, "file_okay": True, "dir_okay": False},
+        {"exists": True, "writable": True, "readable": True},
+        {"resolve_path": True},
+        {"exists": True, "resolve_path": True},
+    ],
+)
+def test_path_type_pathlib(runner, kwargs):
+    import pathlib
+
+    @click.command()
+    @click.option("-f", type=click.Path(path_type=pathlib.Path, **kwargs))
+    def cli(f):
+        click.echo(type(f).__name__)
+        click.echo(isinstance(f, pathlib.Path))
+        click.echo(str(f))
+
+    with runner.isolated_filesystem():
+        with open("file.txt", "w") as f:
+            f.write("x")
+
+        result = runner.invoke(cli, ["-f", "file.txt"])
+        assert result.exception is None, result.output
+        lines = result.output.splitlines()
+        assert lines[1] == "True"
+
+        if kwargs.get("resolve_path"):
+            assert lines[2] == os.path.realpath("file.txt")
+        else:
+            assert lines[2] == "file.txt"
+
+
+@pytest.mark.skipif(sys.version_info < (3,), reason="pathlib is Python 3 only")
+def test_path_type_pathlib_missing_file(runner):
+    import pathlib
+
+    @click.command()
+    @click.argument("p", type=click.Path(exists=False, path_type=pathlib.Path))
+    def cli(p):
+        assert isinstance(p, pathlib.Path)
+        click.echo(p.name)
+
+    with runner.isolated_filesystem():
+        result = runner.invoke(cli, ["missing.txt"])
+        assert result.exception is None, result.output
+        assert result.output == "missing.txt\n"
+
+
+@pytest.mark.skipif(sys.version_info < (3,), reason="pathlib is Python 3 only")
+def test_path_type_pathlib_checks_still_fail(runner):
+    import pathlib
+
+    @click.command()
+    @click.argument("p", type=click.Path(exists=True, path_type=pathlib.Path))
+    def cli(p):
+        pass
+
+    with runner.isolated_filesystem():
+        result = runner.invoke(cli, ["missing.txt"])
+        assert result.exit_code == 2
+        assert "does not exist" in result.output
+
+
+@pytest.mark.parametrize(
+    ("path_type", "expect"),
+    [(None, "str"), (str, "str"), (bytes, "bytes")],
+)
+def test_path_type_str_bytes_unchanged(runner, path_type, expect):
+    @click.command()
+    @click.argument("p", type=click.Path(path_type=path_type))
+    def cli(p):
+        click.echo({str: "str", bytes: "bytes"}.get(type(p), type(p).__name__))
+
+    if sys.version_info < (3,) and expect == "str":
+        pytest.skip("str/unicode differ on Python 2")
+
+    result = runner.invoke(cli, ["some/file.txt"])
+    assert result.exception is None, result.output
+    assert result.output == expect + "\n"
