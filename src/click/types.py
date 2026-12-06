@@ -530,6 +530,10 @@ class Path(ParamType):
     handle it returns just the filename.  Secondly, it can perform various
     basic checks about what the file or directory should be.
 
+    .. versionchanged:: 8.0
+       `path_type` accepts :class:`pathlib.Path` to return the value as
+       a path object instead of a string.
+
     .. versionchanged:: 6.0
        `allow_dash` was added.
 
@@ -548,9 +552,12 @@ class Path(ParamType):
                          supposed to be done by the shell only.
     :param allow_dash: If this is set to `True`, a single dash to indicate
                        standard streams is permitted.
-    :param path_type: optionally a string type that should be used to
-                      represent the path.  The default is `None` which
-                      means the return value will be either bytes or
+    :param path_type: optionally the type that should be used to
+                      represent the path.  This can be a string type
+                      (``str`` or ``bytes``) or :class:`pathlib.Path`, in
+                      which case the value is returned as a
+                      :class:`pathlib.Path` object.  The default is `None`
+                      which means the return value will be either bytes or
                       unicode depending on what makes most sense given the
                       input data Click deals with.
     """
@@ -591,8 +598,17 @@ class Path(ParamType):
         if self.type is not None and not isinstance(rv, self.type):
             if self.type is text_type:
                 rv = rv.decode(get_filesystem_encoding())
-            else:
+            elif self.type is bytes:
                 rv = rv.encode(get_filesystem_encoding())
+            else:
+                # Any other type, such as ``pathlib.Path``, is built from
+                # the text form of the path.
+                if isinstance(rv, bytes):
+                    if PY2:
+                        rv = rv.decode(get_filesystem_encoding())
+                    else:
+                        rv = os.fsdecode(rv)
+                rv = self.type(rv)
         return rv
 
     def convert(self, value, param, ctx):
