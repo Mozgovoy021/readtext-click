@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
+from click.core import ParameterSource
 
 
 def test_ensure_context_objects(runner):
@@ -261,3 +264,111 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        ([], "DEFAULT"),
+        (["--option", "1"], "COMMANDLINE"),
+        (["--option", "2"], "COMMANDLINE"),
+    ],
+)
+def test_parameter_source_commandline_vs_default(runner, args, expect):
+    """An explicit value equal to the default is still COMMANDLINE."""
+
+    @click.command()
+    @click.pass_context
+    @click.option("--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, args)
+    assert rv.exit_code == 0, rv.output
+    assert rv.output.rstrip() == expect
+
+
+def test_parameter_source_environment(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1, envvar="TEST_OPTION")
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, [], env={"TEST_OPTION": "1"})
+    assert rv.output.rstrip() == ParameterSource.ENVIRONMENT
+
+    # The command line wins over the environment.
+    rv = runner.invoke(cli, ["-o", "1"], env={"TEST_OPTION": "2"})
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+
+
+def test_parameter_source_auto_envvar(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, [], auto_envvar_prefix="TEST", env={"TEST_OPTION": "3"})
+    assert rv.output.rstrip() == ParameterSource.ENVIRONMENT
+
+
+def test_parameter_source_default_map(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", default=1)
+    def cli(ctx, option):
+        click.echo("{} {}".format(option, ctx.get_parameter_source("option")))
+
+    rv = runner.invoke(cli, [], default_map={"option": 5})
+    assert rv.output.rstrip() == "5 DEFAULT_MAP"
+
+    rv = runner.invoke(cli, ["--option", "5"], default_map={"option": 5})
+    assert rv.output.rstrip() == "5 COMMANDLINE"
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", prompt=True)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, [], input="x\n")
+    assert rv.output.splitlines()[-1] == ParameterSource.PROMPT
+
+    rv = runner.invoke(cli, ["--option", "x"])
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+
+
+def test_parameter_source_flag_and_arguments(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--flag/--no-flag", default=False)
+    @click.option("--multi", multiple=True)
+    @click.argument("files", nargs=-1)
+    def cli(ctx, flag, multi, files):
+        for name in ("flag", "multi", "files"):
+            click.echo("{}={}".format(name, ctx.get_parameter_source(name)))
+
+    rv = runner.invoke(cli, [])
+    assert rv.output.split() == ["flag=DEFAULT", "multi=DEFAULT", "files=DEFAULT"]
+
+    rv = runner.invoke(cli, ["--no-flag", "--multi", "a", "f1"])
+    assert rv.output.split() == [
+        "flag=COMMANDLINE",
+        "multi=COMMANDLINE",
+        "files=COMMANDLINE",
+    ]
+
+
+def test_parameter_source_unknown_name():
+    ctx = click.Context(click.Command("cli"))
+    assert ctx.get_parameter_source("missing") is None
+
+
+def test_parameter_source_validate():
+    ctx = click.Context(click.Command("cli"))
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("x", "NOT_A_SOURCE")
