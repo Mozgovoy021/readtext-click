@@ -119,6 +119,47 @@ the information in a wrapper however:
             click.echo('%s: %s' % (url.url, url.fp.code))
 
 
+Detecting the Source of a Parameter
+-----------------------------------
+
+Sometimes it is useful to know whether a value was passed explicitly or
+came from somewhere else, for example when merging values from a config
+file. Comparing the value against the default doesn't work, because the
+user may explicitly pass a value that happens to equal the default.
+
+:meth:`Context.get_parameter_source` returns a :class:`ParameterSource`
+that says where the value came from: ``COMMANDLINE``, ``ENVIRONMENT``,
+``DEFAULT_MAP``, ``DEFAULT`` or ``PROMPT``.
+
+The following example gives values from the command line (and the
+environment) precedence over a config file, and the config file
+precedence over the option's default:
+
+.. click:example::
+
+    import json
+
+    @click.command()
+    @click.option('--config', type=click.File(), help='JSON config file.')
+    @click.option('--some-option', default=1, envvar='SOME_OPTION')
+    @click.pass_context
+    def cli(ctx, config, some_option):
+        settings = json.load(config) if config is not None else {}
+        source = ctx.get_parameter_source('some_option')
+        if source == click.ParameterSource.DEFAULT and 'some-option' in settings:
+            some_option = settings['some-option']
+        click.echo('some-option=%s (%s)' % (some_option, source))
+
+With ``{"some-option": 2}`` in ``config.json``, running
+``cli --config config.json`` uses ``2`` from the config file, while
+``cli --config config.json --some-option 1`` uses ``1`` because it was
+passed explicitly, even though ``1`` is also the default.
+
+If the config values are loaded into :attr:`Context.default_map`
+instead, Click applies them for you; the source of such a value is
+``DEFAULT_MAP``, and an explicitly passed value still reports
+``COMMANDLINE``.
+
 Token Normalization
 -------------------
 

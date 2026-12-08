@@ -593,7 +593,7 @@ class Context(object):
         from which the value of the parameter was obtained.
 
         :param name: The name of the parameter.
-        :param source: A member of :class:`~click.core.ParameterSource`.
+        :param source: A member of :class:`~click.ParameterSource`.
 
         .. versionadded:: 7.2
         """
@@ -606,12 +606,12 @@ class Context(object):
 
         This can be useful for determining when a user specified a value
         on the command line that is the same as the default value. It
-        will be :attr:`~click.core.ParameterSource.DEFAULT` only if the
+        will be :attr:`~click.ParameterSource.DEFAULT` only if the
         value was actually taken from the default.
 
         :param name: The name of the parameter.
         :rtype: ParameterSource
-        :return: A member of :class:`~click.core.ParameterSource`, or
+        :return: A member of :class:`~click.ParameterSource`, or
             ``None`` if the parameter has not been processed (yet).
 
         .. versionadded:: 7.2

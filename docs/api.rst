@@ -108,7 +108,7 @@ Context
 
 .. autofunction:: get_current_context
 
-.. autoclass:: click.core.ParameterSource
+.. autoclass:: ParameterSource
    :members:
 
 Types

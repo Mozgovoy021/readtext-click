@@ -4,7 +4,7 @@ Unreleased
 ----------
 
 -   Add ``Context.get_parameter_source()`` and
-    ``click.core.ParameterSource`` to tell whether a parameter's value
+    ``click.ParameterSource`` to tell whether a parameter's value
     came from the command line, an environment variable, the
     ``default_map``, the parameter's default, or a prompt. This makes it
     possible to tell an explicitly passed value apart from an equal

@@ -372,3 +372,26 @@ def test_parameter_source_validate():
     ctx = click.Context(click.Command("cli"))
     with pytest.raises(ValueError):
         ctx.set_parameter_source("x", "NOT_A_SOURCE")
+
+
+def test_parameter_source_explicit_value_equal_to_default_overrides_config(runner):
+    """The case from the issue: default=1, config (default_map) says 2,
+    and the user explicitly passes --some-option 1."""
+
+    @click.command()
+    @click.option("--some-option", default=1)
+    @click.pass_context
+    def cli(ctx, some_option):
+        click.echo("{} {}".format(some_option, ctx.get_parameter_source("some_option")))
+
+    rv = runner.invoke(cli, ["--some-option", "1"], default_map={"some_option": 2})
+    assert rv.exit_code == 0, rv.output
+    assert rv.output.rstrip() == "1 {}".format(click.ParameterSource.COMMANDLINE)
+
+    # Without the explicit value, the config value applies.
+    rv = runner.invoke(cli, [], default_map={"some_option": 2})
+    assert rv.output.rstrip() == "2 {}".format(click.ParameterSource.DEFAULT_MAP)
+
+
+def test_parameter_source_exported_from_top_level():
+    assert click.ParameterSource is ParameterSource
