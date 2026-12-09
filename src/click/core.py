@@ -38,6 +38,43 @@ from .utils import PacifyFlushWrapper
 
 _missing = object()
 
+
+class ParameterSource(object):
+    """This is an enum that indicates the source of a parameter's value.
+
+    Use :meth:`click.Context.get_parameter_source` to get the source
+    for a parameter by name.
+
+    .. versionadded:: 7.2
+    """
+
+    #: The value was provided by the command line args.
+    COMMANDLINE = "COMMANDLINE"
+    #: The value was provided with an environment variable.
+    ENVIRONMENT = "ENVIRONMENT"
+    #: Used the default specified by the parameter.
+    DEFAULT = "DEFAULT"
+    #: Used a default provided by :attr:`Context.default_map`.
+    DEFAULT_MAP = "DEFAULT_MAP"
+    #: Used a value provided by an interactive prompt.
+    PROMPT = "PROMPT"
+
+    VALUES = {COMMANDLINE, ENVIRONMENT, DEFAULT, DEFAULT_MAP, PROMPT}
+
+    @classmethod
+    def validate(cls, value):
+        """Validate that the specified value is a valid enum.
+
+        :param value: the string value to verify
+        :raise ValueError: if the value is not valid
+        """
+        if value not in cls.VALUES:
+            raise ValueError(
+                "Invalid ParameterSource value: {!r}. Valid values are: {}".format(
+                    value, ", ".join(sorted(cls.VALUES))
+                )
+            )
+
 SUBCOMMAND_METAVAR = "COMMAND [ARGS]..."
 SUBCOMMANDS_METAVAR = "COMMAND1 [ARGS]... [COMMAND2 [ARGS]...]..."
 
@@ -392,6 +429,7 @@ class Context(object):
 
         self._close_callbacks = []
         self._depth = 0
+        self._parameter_source = {}
 
     def __enter__(self):
         self._depth += 1
@@ -540,6 +578,33 @@ class Context(object):
             if callable(rv):
                 rv = rv()
             return rv
+
+    def set_parameter_source(self, name, source):
+        """Set the source of a parameter. This indicates the location
+        from which the value of the parameter was obtained.
+
+        :param name: The name of the parameter.
+        :param source: A member of :class:`~click.core.ParameterSource`.
+        """
+        ParameterSource.validate(source)
+        self._parameter_source[name] = source
+
+    def get_parameter_source(self, name):
+        """Get the source of a parameter. This indicates the location
+        from which the value of the parameter was obtained.
+
+        This can be useful for determining when a user specified a value
+        on the command line that is the same as the default value. It
+        will be :attr:`~click.core.ParameterSource.DEFAULT` only if the
+        value was actually taken from the default.
+
+        :param name: The name of the parameter.
+        :return: A :class:`~click.core.ParameterSource` value, or
+            ``None`` if the parameter has not been processed.
+
+        .. versionadded:: 7.2
+        """
+        return self._parameter_source.get(name)
 
     def fail(self, message):
         """Aborts the execution of the program with a specific error
@@ -1538,10 +1603,22 @@ class Parameter(object):
 
     def consume_value(self, ctx, opts):
         value = opts.get(self.name)
+        source = ParameterSource.COMMANDLINE
         if value is None:
             value = self.value_from_envvar(ctx)
+            source = ParameterSource.ENVIRONMENT
         if value is None:
             value = ctx.lookup_default(self.name)
+            source = ParameterSource.DEFAULT_MAP
+        if value is None or (
+            # A variadic argument with no values given on the command
+            # line is parsed as an empty tuple, not as a missing value.
+            source == ParameterSource.COMMANDLINE
+            and self.nargs == -1
+            and value == ()
+        ):
+            source = ParameterSource.DEFAULT
+        ctx.set_parameter_source(self.name, source)
         return value
 
     def type_cast_value(self, ctx, value):
@@ -1961,6 +2038,7 @@ class Option(Parameter):
 
     def full_process_value(self, ctx, value):
         if value is None and self.prompt is not None and not ctx.resilient_parsing:
+            ctx.set_parameter_source(self.name, ParameterSource.PROMPT)
             return self.prompt_for_value(ctx)
         return Parameter.full_process_value(self, ctx, value)
 

@@ -524,6 +524,39 @@ And again the example in action:
     invoke(cli, prog_name='cli', args=['runserver'])
 
 
+Detecting the Source of a Parameter Value
+-----------------------------------------
+
+.. versionadded:: 7.2
+
+When values can also come from other places, such as a configuration
+file, it is often necessary to know whether the user passed a value
+explicitly. Comparing the value with the default is not enough: a user
+may pass a value that happens to equal the default.
+:meth:`Context.get_parameter_source` returns where the value of a
+parameter came from, as one of the values of
+:class:`~click.core.ParameterSource`:
+
+-   ``COMMANDLINE``: passed as a command line argument.
+-   ``ENVIRONMENT``: read from an environment variable.
+-   ``DEFAULT_MAP``: taken from :attr:`Context.default_map`.
+-   ``DEFAULT``: the parameter's own default was used.
+-   ``PROMPT``: entered at an interactive prompt.
+
+.. code-block:: python
+
+    from click.core import ParameterSource
+
+    @click.command()
+    @click.option('--port', default=8000)
+    @click.pass_context
+    def runserver(ctx, port):
+        source = ctx.get_parameter_source('port')
+        if source in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP):
+            port = config.get('port', port)
+        click.echo('Serving on http://127.0.0.1:%d/' % port)
+
+
 Command Return Values
 ---------------------
 

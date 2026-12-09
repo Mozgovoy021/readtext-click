@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
+from click.core import ParameterSource
 
 
 def test_ensure_context_objects(runner):
@@ -261,3 +264,99 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("option_args", "invoke_args", "expect"),
+    [
+        pytest.param({}, {}, ParameterSource.DEFAULT, id="default"),
+        pytest.param(
+            {},
+            {"default_map": {"option": 1}},
+            ParameterSource.DEFAULT_MAP,
+            id="default_map",
+        ),
+        pytest.param(
+            {},
+            {"args": ["-o", "1"]},
+            ParameterSource.COMMANDLINE,
+            id="commandline short",
+        ),
+        pytest.param(
+            {},
+            {"args": ["--option", "1"]},
+            ParameterSource.COMMANDLINE,
+            id="commandline long",
+        ),
+        pytest.param(
+            {},
+            {"auto_envvar_prefix": "TEST", "env": {"TEST_OPTION": "1"}},
+            ParameterSource.ENVIRONMENT,
+            id="environment auto",
+        ),
+        pytest.param(
+            {"envvar": "NAME"},
+            {"env": {"NAME": "1"}},
+            ParameterSource.ENVIRONMENT,
+            id="environment manual",
+        ),
+    ],
+)
+def test_parameter_source(runner, option_args, invoke_args, expect):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1, **option_args)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, **invoke_args)
+    assert rv.exit_code == 0, rv.output
+    assert rv.output == "{}\n".format(expect)
+
+
+def test_parameter_source_explicit_value_equal_to_default(runner):
+    # The motivating case: a value passed on the command line that
+    # happens to equal the default must still be reported as passed.
+    @click.command()
+    @click.pass_context
+    @click.option("--option", default=1)
+    def cli(ctx, option):
+        click.echo("{} {}".format(option, ctx.get_parameter_source("option")))
+
+    rv = runner.invoke(cli, ["--option", "1"])
+    assert rv.output == "1 {}\n".format(ParameterSource.COMMANDLINE)
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--name", prompt=True)
+    def cli(ctx, name):
+        click.echo("{} {}".format(name, ctx.get_parameter_source("name")))
+
+    rv = runner.invoke(cli, input="Ada\n")
+    assert rv.output.splitlines()[-1] == "Ada {}".format(ParameterSource.PROMPT)
+
+
+def test_parameter_source_variadic_argument(runner):
+    @click.command()
+    @click.pass_context
+    @click.argument("files", nargs=-1)
+    def cli(ctx, files):
+        click.echo(ctx.get_parameter_source("files"))
+
+    rv = runner.invoke(cli)
+    assert rv.output == "{}\n".format(ParameterSource.DEFAULT)
+    rv = runner.invoke(cli, ["a", "b"])
+    assert rv.output == "{}\n".format(ParameterSource.COMMANDLINE)
+
+
+def test_parameter_source_unknown_name():
+    ctx = click.Context(click.Command("cli"))
+    assert ctx.get_parameter_source("missing") is None
+
+
+def test_set_parameter_source_invalid():
+    ctx = click.Context(click.Command("cli"))
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("x", "SOMEWHERE")
