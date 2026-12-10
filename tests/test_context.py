@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
 
 
@@ -261,3 +263,71 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("option_args", "invoke_args", "env", "default_map", "expect"),
+    [
+        ({}, ["--option", "1"], {}, None, click.ParameterSource.COMMANDLINE),
+        # Explicitly passing the default value still counts as command line.
+        ({"default": 1}, ["--option", "1"], {}, None, "COMMANDLINE"),
+        ({"default": 1}, [], {}, None, "DEFAULT"),
+        ({}, [], {}, None, "DEFAULT"),
+        ({"envvar": "OPT"}, [], {"OPT": "1"}, None, "ENVIRONMENT"),
+        ({"default": 1}, [], {}, {"option": 2}, "DEFAULT_MAP"),
+        ({"is_flag": True}, ["--option"], {}, None, "COMMANDLINE"),
+        ({"is_flag": True}, [], {}, None, "DEFAULT"),
+        ({"multiple": True}, [], {}, None, "DEFAULT"),
+        ({"multiple": True}, ["--option", "a"], {}, None, "COMMANDLINE"),
+    ],
+)
+def test_parameter_source(runner, option_args, invoke_args, env, default_map, expect):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", **option_args)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    result = runner.invoke(cli, invoke_args, env=env, default_map=default_map)
+    assert not result.exception, result.output
+    assert result.output == "{}\n".format(expect)
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", prompt=True, default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    result = runner.invoke(cli, [], input="1\n")
+    assert result.output.splitlines()[-1] == "PROMPT"
+    result = runner.invoke(cli, ["--option", "1"])
+    assert result.output == "COMMANDLINE\n"
+
+
+@pytest.mark.parametrize(
+    ("invoke_args", "env", "expect"),
+    [
+        (["x", "y"], {}, "COMMANDLINE"),
+        ([], {}, "DEFAULT"),
+    ],
+)
+def test_parameter_source_argument_nargs(runner, invoke_args, env, expect):
+    # An empty ``nargs=-1`` argument is reported as DEFAULT, not COMMANDLINE.
+    @click.command()
+    @click.pass_context
+    @click.argument("args", nargs=-1)
+    def cli(ctx, args):
+        click.echo(ctx.get_parameter_source("args"))
+
+    result = runner.invoke(cli, invoke_args, env=env)
+    assert not result.exception, result.output
+    assert result.output == "{}\n".format(expect)
+
+
+def test_parameter_source_unknown_and_invalid():
+    ctx = click.Context(click.Command("cli"))
+    assert ctx.get_parameter_source("missing") is None
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("x", "NOT_A_SOURCE")

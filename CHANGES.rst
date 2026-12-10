@@ -1,5 +1,17 @@
 .. currentmodule:: click
 
+Version 8.0
+-----------
+
+Unreleased
+
+-   Add :meth:`Context.get_parameter_source` and
+    :class:`ParameterSource` to tell whether a parameter's value came
+    from the command line, an environment variable, the
+    :attr:`Context.default_map`, a prompt, or the parameter's default.
+    :issue:`3`
+
+
 Version 7.1.2
 -------------
 

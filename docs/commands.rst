@@ -524,6 +524,39 @@ And again the example in action:
     invoke(cli, prog_name='cli', args=['runserver'])
 
 
+Detecting Where a Value Came From
+---------------------------------
+
+.. versionadded:: 8.0
+
+Sometimes it is useful to know whether a value was explicitly passed
+or whether a default was used, for example to decide whether a value
+from a configuration file should take precedence. Comparing the value
+against the default is not enough, since the user may have passed a
+value equal to the default. Instead, use
+:meth:`Context.get_parameter_source`, which returns one of the
+:class:`ParameterSource` values: ``COMMANDLINE``, ``ENVIRONMENT``,
+``DEFAULT_MAP``, ``PROMPT`` or ``DEFAULT``.
+
+.. click:example::
+
+    import click
+
+    @click.command()
+    @click.option('--port', default=8000)
+    @click.pass_context
+    def runserver(ctx, port):
+        source = ctx.get_parameter_source('port')
+        click.echo('port={} from {}'.format(port, source))
+
+And what it looks like:
+
+.. click:run::
+
+    invoke(runserver, args=[])
+    invoke(runserver, args=['--port', '8000'])
+
+
 Command Return Values
 ---------------------
 

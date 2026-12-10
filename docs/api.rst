@@ -106,6 +106,9 @@ Context
 .. autoclass:: Context
    :members:
 
+.. autoclass:: ParameterSource
+   :members:
+
 .. autofunction:: get_current_context
 
 Types
