@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
 
 
@@ -261,3 +263,81 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "default_map", "expect"),
+    [
+        ([], {}, None, click.ParameterSource.DEFAULT),
+        (["--option", "1"], {}, None, click.ParameterSource.COMMANDLINE),
+        # Passing the same value as the default is still COMMANDLINE.
+        (["--option", "1"], {}, {"option": 2}, click.ParameterSource.COMMANDLINE),
+        ([], {"TEST_OPTION": "3"}, None, click.ParameterSource.ENVIRONMENT),
+        ([], {}, {"option": 2}, click.ParameterSource.DEFAULT_MAP),
+        (
+            ["--option", "1"],
+            {"TEST_OPTION": "3"},
+            None,
+            click.ParameterSource.COMMANDLINE,
+        ),
+        ([], {"TEST_OPTION": "3"}, {"option": 2}, click.ParameterSource.ENVIRONMENT),
+    ],
+)
+def test_parameter_source(runner, args, env, default_map, expect):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", type=int, default=1, envvar="TEST_OPTION")
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    result = runner.invoke(cli, args, env=env, default_map=default_map)
+    assert not result.exception, result.output
+    assert result.output == "{}\n".format(expect)
+
+
+def test_parameter_source_flag_and_arguments(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--flag/--no-flag", default=False)
+    @click.argument("one", required=False, default="x")
+    @click.argument("rest", nargs=-1)
+    def cli(ctx, flag, one, rest):
+        for name in ("flag", "one", "rest"):
+            click.echo("{} {}".format(name, ctx.get_parameter_source(name)))
+
+    result = runner.invoke(cli, [])
+    assert result.output.splitlines() == [
+        "flag DEFAULT",
+        "one DEFAULT",
+        "rest DEFAULT",
+    ]
+    result = runner.invoke(cli, ["--no-flag", "x", "a", "b"])
+    assert result.output.splitlines() == [
+        "flag COMMANDLINE",
+        "one COMMANDLINE",
+        "rest COMMANDLINE",
+    ]
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", prompt=True, default="d")
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    result = runner.invoke(cli, [], input="value\n")
+    assert result.output.splitlines()[-1] == "PROMPT"
+    result = runner.invoke(cli, ["--option", "d"])
+    assert result.output.strip() == "COMMANDLINE"
+
+
+def test_parameter_source_unknown_name():
+    ctx = click.Context(click.Command("cli"))
+    assert ctx.get_parameter_source("missing") is None
+
+
+def test_set_parameter_source_invalid():
+    ctx = click.Context(click.Command("cli"))
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("option", "BOGUS")
