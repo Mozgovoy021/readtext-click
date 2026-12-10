@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
+from click.core import ParameterSource
+from click.testing import CliRunner
 
 
 def test_ensure_context_objects(runner):
@@ -261,3 +265,114 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+def test_parameter_source_default():
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = CliRunner().invoke(cli)
+    assert rv.output.rstrip() == ParameterSource.DEFAULT
+
+
+def test_parameter_source_default_map():
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = CliRunner().invoke(cli, default_map={"option": 1})
+    assert rv.output.rstrip() == ParameterSource.DEFAULT_MAP
+
+
+def test_parameter_source_commandline():
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    # Passing the same value as the default is still COMMANDLINE.
+    rv = CliRunner().invoke(cli, ["-o", "1"])
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+    rv = CliRunner().invoke(cli, ["--option", "1"])
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+
+
+def test_parameter_source_commandline_flag():
+    @click.command()
+    @click.pass_context
+    @click.option("--flag/--no-flag", default=False)
+    def cli(ctx, flag):
+        click.echo(ctx.get_parameter_source("flag"))
+
+    rv = CliRunner().invoke(cli, ["--no-flag"])
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+    rv = CliRunner().invoke(cli)
+    assert rv.output.rstrip() == ParameterSource.DEFAULT
+
+
+def test_parameter_source_environment(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, auto_envvar_prefix="TEST", env={"TEST_OPTION": "1"})
+    assert rv.output.rstrip() == ParameterSource.ENVIRONMENT
+    rv = runner.invoke(cli, env={"MY_OPTION": "1"})
+    assert rv.output.rstrip() == ParameterSource.DEFAULT
+
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1, envvar="NAME")
+    def cli2(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli2, env={"NAME": "1"})
+    assert rv.output.rstrip() == ParameterSource.ENVIRONMENT
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", prompt=True, default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, input="\n")
+    assert rv.output.rstrip().splitlines()[-1] == ParameterSource.PROMPT
+
+
+def test_parameter_source_argument(runner):
+    @click.command()
+    @click.pass_context
+    @click.argument("name", default="x")
+    def cli(ctx, name):
+        click.echo(ctx.get_parameter_source("name"))
+
+    rv = runner.invoke(cli, ["x"])
+    assert rv.output.rstrip() == ParameterSource.COMMANDLINE
+    rv = runner.invoke(cli)
+    assert rv.output.rstrip() == ParameterSource.DEFAULT
+
+
+def test_parameter_source_unknown_name():
+    @click.command()
+    @click.pass_context
+    def cli(ctx):
+        assert ctx.get_parameter_source("missing") is None
+
+    rv = CliRunner().invoke(cli)
+    assert rv.exception is None
+
+
+def test_set_parameter_source_invalid():
+    ctx = click.Context(click.Command("test"))
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("x", "SOMEWHERE")
