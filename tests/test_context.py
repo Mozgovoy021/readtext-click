@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
 
 
@@ -261,3 +263,116 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "default_map", "expect_value", "expect_source"),
+    [
+        ([], {}, None, 1, click.ParameterSource.DEFAULT),
+        # An explicit value equal to the default is still COMMANDLINE.
+        (["--option", "1"], {}, None, 1, click.ParameterSource.COMMANDLINE),
+        (["--option", "2"], {}, None, 2, click.ParameterSource.COMMANDLINE),
+        ([], {"TEST_OPTION": "3"}, None, 3, click.ParameterSource.ENVIRONMENT),
+        ([], {}, {"option": 4}, 4, click.ParameterSource.DEFAULT_MAP),
+        (
+            ["--option", "5"],
+            {"TEST_OPTION": "3"},
+            {"option": 4},
+            5,
+            click.ParameterSource.COMMANDLINE,
+        ),
+        ([], {"TEST_OPTION": "3"}, {"option": 4}, 3, click.ParameterSource.ENVIRONMENT),
+    ],
+)
+def test_parameter_source(runner, args, env, default_map, expect_value, expect_source):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1, envvar="TEST_OPTION")
+    def cli(ctx, option):
+        assert option == expect_value
+        assert ctx.get_parameter_source("option") == expect_source
+
+    rv = runner.invoke(cli, args, env=env, default_map=default_map)
+    assert rv.exception is None, rv.output
+
+
+def test_parameter_source_auto_envvar(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, auto_envvar_prefix="TEST", env={"TEST_OPTION": "2"})
+    assert rv.output.strip() == click.ParameterSource.ENVIRONMENT
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--option", prompt=True, default="x")
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(cli, input="y\n")
+    assert rv.output.splitlines()[-1] == click.ParameterSource.PROMPT
+
+    rv = runner.invoke(cli, ["--option", "z"])
+    assert rv.output.strip() == click.ParameterSource.COMMANDLINE
+
+
+def test_parameter_source_flags(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--flag/--no-flag", default=False)
+    def cli(ctx, flag):
+        click.echo("{} {}".format(flag, ctx.get_parameter_source("flag")))
+
+    assert runner.invoke(cli).output.strip() == "False DEFAULT"
+    assert runner.invoke(cli, ["--no-flag"]).output.strip() == "False COMMANDLINE"
+    assert runner.invoke(cli, ["--flag"]).output.strip() == "True COMMANDLINE"
+
+
+def test_parameter_source_arguments(runner):
+    @click.command()
+    @click.pass_context
+    @click.argument("name", default="world")
+    @click.argument("rest", nargs=-1)
+    def cli(ctx, name, rest):
+        click.echo(
+            "{} {}".format(
+                ctx.get_parameter_source("name"), ctx.get_parameter_source("rest")
+            )
+        )
+
+    assert runner.invoke(cli).output.strip() == "DEFAULT DEFAULT"
+    assert runner.invoke(cli, ["a"]).output.strip() == "COMMANDLINE DEFAULT"
+    assert runner.invoke(cli, ["a", "b"]).output.strip() == "COMMANDLINE COMMANDLINE"
+
+
+def test_parameter_source_available_in_callback(runner):
+    seen = []
+
+    def callback(ctx, param, value):
+        seen.append(ctx.get_parameter_source(param.name))
+        return value
+
+    @click.command()
+    @click.option("--option", default=1, callback=callback)
+    def cli(option):
+        pass
+
+    runner.invoke(cli, ["--option", "1"])
+    runner.invoke(cli)
+    assert seen == [
+        click.ParameterSource.COMMANDLINE,
+        click.ParameterSource.DEFAULT,
+    ]
+
+
+def test_parameter_source_unknown():
+    ctx = click.Context(click.Command("test"))
+    assert ctx.get_parameter_source("missing") is None
+
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("missing", "SOMEWHERE")
