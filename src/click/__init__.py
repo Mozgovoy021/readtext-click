@@ -13,6 +13,7 @@ from .core import Group
 from .core import MultiCommand
 from .core import Option
 from .core import Parameter
+from .core import ParameterSource
 from .decorators import argument
 from .decorators import command
 from .decorators import confirmation_option

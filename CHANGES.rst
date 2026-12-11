@@ -1,5 +1,19 @@
 .. currentmodule:: click
 
+Version 7.2
+-----------
+
+Unreleased
+
+-   Add ``Context.get_parameter_source`` and
+    ``Context.set_parameter_source`` to determine whether a parameter's
+    value came from the command line, an environment variable, the
+    ``default_map``, the parameter's default, or a prompt, using the
+    new ``ParameterSource`` values. This makes it possible to tell an
+    explicitly passed value apart from one equal to the default.
+    :issue:`3`
+
+
 Version 7.1.2
 -------------
 

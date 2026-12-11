@@ -379,3 +379,35 @@ do.  However if you do use this for threading you need to be very careful
 as the vast majority of the context is not thread safe!  You are only
 allowed to read from the context, but not to perform any modifications on
 it.
+
+
+Detecting the Source of a Parameter
+-----------------------------------
+
+.. versionadded:: 7.2
+
+In some situations it's helpful to understand whether or not an option
+or parameter came from the command line, the environment, the default
+value, or :attr:`Context.default_map`. The
+:meth:`Context.get_parameter_source` method can be used to find this
+out. It returns one of the :class:`~click.core.ParameterSource` values,
+or ``None`` if the parameter was not processed.
+
+This is useful when merging values from another source, such as a
+configuration file, where an explicitly passed value should win even if
+it happens to equal the default:
+
+.. click:example::
+
+    @click.command()
+    @click.option('--port', default=8080)
+    @click.pass_context
+    def cli(ctx, port):
+        source = ctx.get_parameter_source("port")
+        click.echo("port={} source={}".format(port, source))
+
+.. click:run::
+
+    invoke(cli, prog_name='cli', args=['--port', '8080'])
+    println()
+    invoke(cli, prog_name='cli', args=[])

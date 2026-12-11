@@ -156,6 +156,43 @@ def iter_params_for_processing(invocation_order, declaration_order):
     return sorted(declaration_order, key=sort_key)
 
 
+class ParameterSource(object):
+    """This is an enum that indicates the source of a command line
+    parameter.
+
+    The enum has one of the following values: COMMANDLINE,
+    ENVIRONMENT, DEFAULT, DEFAULT_MAP, PROMPT. The DEFAULT indicates
+    that the default value in the decorator was used. The DEFAULT_MAP
+    indicates that the value was taken from :attr:`Context.default_map`.
+    The PROMPT indicates that the user was prompted for the value.
+
+    .. versionadded:: 7.2
+    """
+
+    COMMANDLINE = "COMMANDLINE"
+    ENVIRONMENT = "ENVIRONMENT"
+    DEFAULT = "DEFAULT"
+    DEFAULT_MAP = "DEFAULT_MAP"
+    PROMPT = "PROMPT"
+
+    VALUES = {COMMANDLINE, ENVIRONMENT, DEFAULT, DEFAULT_MAP, PROMPT}
+
+    @classmethod
+    def validate(cls, value):
+        """Validate that the specified value is a valid enum.
+
+        This method will raise a ValueError if the value is
+        not a valid enum.
+
+        :param value: the string value to verify
+        """
+        if value not in cls.VALUES:
+            raise ValueError(
+                "Invalid ParameterSource value: {!r}. Valid"
+                " values are: {}".format(value, ", ".join(sorted(cls.VALUES)))
+            )
+
+
 class Context(object):
     """The context is a special internal object that holds state relevant
     for the script execution at every single level.  It's normally invisible
@@ -282,6 +319,7 @@ class Context(object):
         #: the user object stored.
         self.obj = obj
         self._meta = getattr(parent, "meta", {})
+        self._source_by_paramname = {}
 
         #: A dictionary (-like object) with defaults for parameters.
         if (
@@ -540,6 +578,40 @@ class Context(object):
             if callable(rv):
                 rv = rv()
             return rv
+
+    def set_parameter_source(self, name, source):
+        """Set the source of a parameter.
+
+        This indicates the location from which the value of the
+        parameter was obtained.
+
+        :param name: the name of the parameter
+        :param source: the source of the parameter. This should be a
+            valid :class:`ParameterSource` value.
+
+        .. versionadded:: 7.2
+        """
+        ParameterSource.validate(source)
+        self._source_by_paramname[name] = source
+
+    def get_parameter_source(self, name):
+        """Get the source of a parameter.
+
+        This indicates the location from which the value of the
+        parameter was obtained. This can be useful for determining
+        when a user specified an option on the command line that is
+        the same as the default. In that case, the source would be
+        ``ParameterSource.COMMANDLINE``, even though the value of the
+        parameter was equivalent to the default.
+
+        :param name: the name of the parameter
+        :returns: the source, one of the :class:`ParameterSource`
+            values, or ``None`` if the parameter has not been processed
+            (for example, during resilient parsing).
+
+        .. versionadded:: 7.2
+        """
+        return self._source_by_paramname.get(name)
 
     def fail(self, message):
         """Aborts the execution of the program with a specific error
@@ -1538,10 +1610,15 @@ class Parameter(object):
 
     def consume_value(self, ctx, opts):
         value = opts.get(self.name)
+        source = ParameterSource.COMMANDLINE
         if value is None:
             value = self.value_from_envvar(ctx)
+            source = ParameterSource.ENVIRONMENT
         if value is None:
             value = ctx.lookup_default(self.name)
+            source = ParameterSource.DEFAULT_MAP
+        if value is not None:
+            ctx.set_parameter_source(self.name, source)
         return value
 
     def type_cast_value(self, ctx, value):
@@ -1590,6 +1667,7 @@ class Parameter(object):
 
         if value is None and not ctx.resilient_parsing:
             value = self.get_default(ctx)
+            ctx.set_parameter_source(self.name, ParameterSource.DEFAULT)
 
         if self.required and self.value_is_missing(value):
             raise MissingParameter(ctx=ctx, param=self)
@@ -1961,6 +2039,7 @@ class Option(Parameter):
 
     def full_process_value(self, ctx, value):
         if value is None and self.prompt is not None and not ctx.resilient_parsing:
+            ctx.set_parameter_source(self.name, ParameterSource.PROMPT)
             return self.prompt_for_value(ctx)
         return Parameter.full_process_value(self, ctx, value)
 
