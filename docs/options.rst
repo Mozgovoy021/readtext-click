@@ -728,6 +728,36 @@ And from the command line:
     import os
     invoke(perform, env={'PATHS': './foo/bar%s./test' % os.path.pathsep})
 
+Where a Value Came From
+-----------------------
+
+Sometimes you need to know whether a value was given explicitly or is
+just the default, for example when merging options with values from a
+configuration file. Comparing the value with the default doesn't work,
+because a user can pass a value that is equal to the default.
+
+:meth:`Context.get_parameter_source` tells you where a parameter's value
+came from. It returns a member of :class:`ParameterSource`:
+``COMMANDLINE``, ``ENVIRONMENT``, ``DEFAULT_MAP``, ``PROMPT`` or
+``DEFAULT``.
+
+.. click:example::
+
+    @click.command()
+    @click.option('--port', default=8080, envvar='PORT')
+    @click.pass_context
+    def serve(ctx, port):
+        source = ctx.get_parameter_source('port')
+        click.echo('port=%s (from %s)' % (port, source))
+
+And from the command line:
+
+.. click:run::
+
+    invoke(serve, args=[])
+    invoke(serve, args=['--port', '8080'])
+    invoke(serve, env={'PORT': '9000'})
+
 Other Prefix Characters
 -----------------------
 
