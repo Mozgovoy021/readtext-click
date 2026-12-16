@@ -156,6 +156,49 @@ def iter_params_for_processing(invocation_order, declaration_order):
     return sorted(declaration_order, key=sort_key)
 
 
+class ParameterSource(object):
+    """This is an enum that indicates the source of a command line
+    parameter's value, as returned by :meth:`Context.get_parameter_source`.
+
+    -   :attr:`COMMANDLINE` - The value was provided by the command line
+        args.
+    -   :attr:`ENVIRONMENT` - The value was provided with an environment
+        variable.
+    -   :attr:`DEFAULT_MAP` - The value was provided by
+        :attr:`Context.default_map`.
+    -   :attr:`DEFAULT` - Used the default specified by the parameter.
+    -   :attr:`PROMPT` - The value was provided by an interactive prompt.
+
+    This makes it possible to tell an explicitly passed value apart from
+    a default, for example to decide whether a value from a config file
+    should take precedence.
+
+    .. versionadded:: 7.2
+    """
+
+    COMMANDLINE = "COMMANDLINE"
+    ENVIRONMENT = "ENVIRONMENT"
+    DEFAULT_MAP = "DEFAULT_MAP"
+    DEFAULT = "DEFAULT"
+    PROMPT = "PROMPT"
+
+    VALUES = {COMMANDLINE, ENVIRONMENT, DEFAULT_MAP, DEFAULT, PROMPT}
+
+    @classmethod
+    def validate(cls, value):
+        """Validate that the specified value is a valid enum.
+
+        :param value: the string value to verify
+        :raise ValueError: if the value is not a valid enum.
+        """
+        if value not in cls.VALUES:
+            raise ValueError(
+                "Invalid ParameterSource value: {!r}. Valid values are: {}".format(
+                    value, ",".join(sorted(cls.VALUES))
+                )
+            )
+
+
 class Context(object):
     """The context is a special internal object that holds state relevant
     for the script execution at every single level.  It's normally invisible
@@ -363,6 +406,7 @@ class Context(object):
         #: will do its best to not cause any failures and default values
         #: will be ignored. Useful for completion.
         self.resilient_parsing = resilient_parsing
+        self._parameter_source = {}
 
         # If there is no envvar prefix yet, but the parent has one and
         # the command on this level has a name, we can expand the envvar
@@ -530,6 +574,35 @@ class Context(object):
         if rv is None:
             self.obj = rv = object_type()
         return rv
+
+    def set_parameter_source(self, name, source):
+        """Set the source of a parameter. This indicates the location
+        from which the value of the parameter was obtained.
+
+        :param name: The name of the parameter.
+        :param source: A member of :class:`~click.core.ParameterSource`.
+
+        .. versionadded:: 7.2
+        """
+        ParameterSource.validate(source)
+        self._parameter_source[name] = source
+
+    def get_parameter_source(self, name):
+        """Get the source of a parameter. This indicates the location
+        from which the value of the parameter was obtained.
+
+        This can be useful for determining when a user specified a value
+        on the command line that is the same as the default value. It
+        will be :attr:`~click.core.ParameterSource.DEFAULT` only if the
+        value was actually taken from the default.
+
+        :param name: The name of the parameter.
+        :return: A member of :class:`~click.core.ParameterSource`, or
+            ``None`` if the parameter has not been processed.
+
+        .. versionadded:: 7.2
+        """
+        return self._parameter_source.get(name)
 
     def lookup_default(self, name):
         """Looks up the default for a parameter name.  This by default
@@ -1538,10 +1611,15 @@ class Parameter(object):
 
     def consume_value(self, ctx, opts):
         value = opts.get(self.name)
+        source = ParameterSource.COMMANDLINE
         if value is None:
             value = self.value_from_envvar(ctx)
+            source = ParameterSource.ENVIRONMENT
         if value is None:
             value = ctx.lookup_default(self.name)
+            source = ParameterSource.DEFAULT_MAP
+        if not self.value_is_missing(value):
+            ctx.set_parameter_source(self.name, source)
         return value
 
     def type_cast_value(self, ctx, value):
@@ -1591,6 +1669,9 @@ class Parameter(object):
         if value is None and not ctx.resilient_parsing:
             value = self.get_default(ctx)
 
+        if ctx.get_parameter_source(self.name) is None:
+            ctx.set_parameter_source(self.name, ParameterSource.DEFAULT)
+
         if self.required and self.value_is_missing(value):
             raise MissingParameter(ctx=ctx, param=self)
 
@@ -1618,6 +1699,8 @@ class Parameter(object):
 
     def handle_parse_result(self, ctx, opts, args):
         with augment_usage_errors(ctx, param=self):
+            # Forget a source recorded by an earlier parse of this name.
+            ctx._parameter_source.pop(self.name, None)
             value = self.consume_value(ctx, opts)
             try:
                 value = self.full_process_value(ctx, value)
@@ -1961,7 +2044,9 @@ class Option(Parameter):
 
     def full_process_value(self, ctx, value):
         if value is None and self.prompt is not None and not ctx.resilient_parsing:
-            return self.prompt_for_value(ctx)
+            value = self.prompt_for_value(ctx)
+            ctx.set_parameter_source(self.name, ParameterSource.PROMPT)
+            return value
         return Parameter.full_process_value(self, ctx, value)
 
 

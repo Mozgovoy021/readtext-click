@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import pytest
+
 import click
+from click.core import ParameterSource
 
 
 def test_ensure_context_objects(runner):
@@ -261,3 +264,85 @@ def test_exit_not_standalone():
         ctx.exit(0)
 
     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "default_map", "expect"),
+    [
+        ([], {}, None, ParameterSource.DEFAULT),
+        (["--option", "1"], {}, None, ParameterSource.COMMANDLINE),
+        (["--option", "2"], {}, None, ParameterSource.COMMANDLINE),
+        ([], {"A_OPTION": "1"}, None, ParameterSource.ENVIRONMENT),
+        ([], {}, {"option": 2}, ParameterSource.DEFAULT_MAP),
+        (["--option", "2"], {"A_OPTION": "3"}, None, ParameterSource.COMMANDLINE),
+        ([], {"A_OPTION": "3"}, {"option": 2}, ParameterSource.ENVIRONMENT),
+    ],
+)
+def test_parameter_source(runner, args, env, default_map, expect):
+    @click.command()
+    @click.pass_context
+    @click.option("-o", "--option", default=1)
+    def cli(ctx, option):
+        click.echo(ctx.get_parameter_source("option"))
+
+    rv = runner.invoke(
+        cli,
+        args,
+        env=env,
+        default_map=default_map,
+        auto_envvar_prefix="A",
+        standalone_mode=False,
+    )
+    assert rv.exception is None, rv.output
+    assert rv.output.strip() == expect
+
+
+def test_parameter_source_explicit_default_value(runner):
+    # The issue: passing the default value explicitly must not look
+    # like the default was used.
+    @click.command()
+    @click.pass_context
+    @click.option("--flag/--no-flag", default=False)
+    @click.option("--count", count=True)
+    @click.option("--multi", multiple=True)
+    @click.argument("rest", nargs=-1)
+    def cli(ctx, flag, count, multi, rest):
+        for name in ("flag", "count", "multi", "rest"):
+            click.echo("{}={}".format(name, ctx.get_parameter_source(name)))
+
+    rv = runner.invoke(cli, ["--no-flag"])
+    assert rv.exit_code == 0, rv.output
+    assert rv.output.splitlines() == [
+        "flag=COMMANDLINE",
+        "count=DEFAULT",
+        "multi=DEFAULT",
+        "rest=DEFAULT",
+    ]
+
+    rv = runner.invoke(cli, ["--count", "--multi", "x", "y"])
+    assert rv.output.splitlines() == [
+        "flag=DEFAULT",
+        "count=COMMANDLINE",
+        "multi=COMMANDLINE",
+        "rest=COMMANDLINE",
+    ]
+
+
+def test_parameter_source_prompt(runner):
+    @click.command()
+    @click.pass_context
+    @click.option("--name", prompt=True, default="x")
+    def cli(ctx, name):
+        click.echo(ctx.get_parameter_source("name"))
+
+    rv = runner.invoke(cli, input="y\n")
+    assert rv.output.splitlines()[-1] == ParameterSource.PROMPT
+    rv = runner.invoke(cli, ["--name", "z"])
+    assert rv.output.strip() == ParameterSource.COMMANDLINE
+
+
+def test_parameter_source_unknown(runner):
+    ctx = click.Context(click.Command("test"))
+    assert ctx.get_parameter_source("missing") is None
+    with pytest.raises(ValueError):
+        ctx.set_parameter_source("x", "SOMEWHERE")
